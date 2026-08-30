@@ -254,9 +254,7 @@ byte pulse_tdo(int tck, int tdo)
  */
 void init_pins(int tck = IGNOREPIN, int tms = IGNOREPIN, int tdi = IGNOREPIN, int ntrst = IGNOREPIN)
 {
-#if defined(ESP32)
-  esp_task_wdt_reset(); //reset timer (feed watchdog)
-#elif defined(ESP8266) || defined(ESP_H)
+#if defined(ESP8266) || defined(ESP_H)
   ESP.wdtFeed(); //feed watchdog
 #endif
   // default all to INPUT state
