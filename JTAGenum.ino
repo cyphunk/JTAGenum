@@ -26,10 +26,6 @@
 #include <pgmspace.h>
 #endif
 
-#ifdef ESP32
-#include <esp_task_wdt.h>
-#endif
-
 // #define DEBUGTAP
 // #define DEBUGIR
 
