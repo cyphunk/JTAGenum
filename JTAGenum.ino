@@ -26,10 +26,6 @@
 #include <pgmspace.h>
 #endif
 
-#ifdef ESP32
-#include <esp_task_wdt.h>
-#endif
-
 // #define DEBUGTAP
 // #define DEBUGIR
 
@@ -63,9 +59,13 @@
 #elif defined(STM32Nucleo) // STM32 Nucleo, pinout is here: https://os.mbed.com/platforms/ST-Nucleo-L152RE/.
  byte       pins[] = {  D2 ,  D3 ,  D4 ,  D5 ,  D6  };
  String pinnames[] = { "D2", "D3", "D4", "D5", "D6" };
-#elif defined(ESP32)       // nano esp32 - not sure if correct pinout
- byte       pins[] = {  D2 ,  D3 ,  D4 ,  D5 ,  D6 ,  D7 ,  D8 ,  D9 ,  D10 ,  D11 ,  D12  };
- String pinnames[] = { "D2", "D3", "D4", "D5", "D6", "D7", "D8", "D9"," D10", "D11", "D12" };
+#elif defined(ESP32)       // 38-pin ESP32 DevKitC-style board. GPIOs 4,13,14,18 -- this
+                           // project's established safe set (avoids strapping pins
+                           // 0,2,5,12,15 and UART0 1,3), see ../README.md. Note GPIO13/14
+                           // are silkscreened TCK/TMS on this board (native JTAG alt-function
+                           // names) -- same GPIOs, just labeled differently, not a conflict.
+ byte       pins[] = {  4 ,  13 ,  14 ,  18  };
+ String pinnames[] = { "IO4", "TCK(IO13)", "TMS(IO14)", "IO18" };
 #elif defined(ESP_H)       // ESP8266 Wemos D1 Mini. if properly not set may trigger watchdog
  byte       pins[] = {  D1 ,  D2 ,  D3 ,  D4 ,  D5 ,  D6 ,  D7 ,  D8  };
  String pinnames[] = { "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8" };
@@ -254,9 +254,7 @@ byte pulse_tdo(int tck, int tdo)
  */
 void init_pins(int tck = IGNOREPIN, int tms = IGNOREPIN, int tdi = IGNOREPIN, int ntrst = IGNOREPIN)
 {
-#if defined(ESP32)
-  esp_task_wdt_reset(); //reset timer (feed watchdog)
-#elif defined(ESP8266) || defined(ESP_H)
+#if defined(ESP8266)
   ESP.wdtFeed(); //feed watchdog
 #endif
   // default all to INPUT state
@@ -369,7 +367,14 @@ static void scan()
   printProgStr(PSTR("================================\r\n"
                     "Starting scan for pattern:"));
   Serial.println(pattern);
-  for(ntrst=0;ntrst<pinslen;ntrst++) {
+  // ntrst is optional: try one extra "virtual" pass with ntrst==IGNOREPIN
+  // (skipped entirely) after the real pins, so scan() still works with as
+  // few as 4 candidate pins (TCK/TMS/TDO/TDI) when there's no spare pin for
+  // NTRST -- many real JTAG headers don't expose TRST at all. Without this,
+  // the loop below needs 5 distinct pins before check_data() ever runs.
+  for(int ntrst_i=0; ntrst_i<=pinslen; ntrst_i++) {
+    ntrst = (ntrst_i == pinslen) ? IGNOREPIN : ntrst_i;
+    int ntrst_pin = (ntrst == IGNOREPIN) ? IGNOREPIN : pins[ntrst];
     for(tck=0;tck<pinslen;tck++) {
       if(tck == ntrst) continue;
       for(tms=0;tms<pinslen;tms++) {
@@ -388,7 +393,7 @@ static void scan()
               print_pins(tck, tms, tdo, tdi, ntrst);
               Serial.print("    ");
             }
-            init_pins(pins[tck], pins[tms], pins[tdi], pins[ntrst]);
+            init_pins(pins[tck], pins[tms], pins[tdi], ntrst_pin);
             tap_state(TAP_SHIFTIR, pins[tck], pins[tms]);
             checkdataret = check_data(pattern, (2*PATTERN_LEN),
                             pins[tck], pins[tdi], pins[tdo], &reg_len);
@@ -497,7 +502,9 @@ static void scan_idcode()
                     "Starting scan for IDCODE...\r\n"
                     "(assumes IDCODE default DR)\r\n"));
   uint32_t idcode;
-  for(ntrst=0;ntrst<pinslen;ntrst++) {
+  for(int ntrst_i=0; ntrst_i<=pinslen; ntrst_i++) {
+    ntrst = (ntrst_i == pinslen) ? IGNOREPIN : ntrst_i;
+    int ntrst_pin = (ntrst == IGNOREPIN) ? IGNOREPIN : pins[ntrst];
     for(tck=0;tck<pinslen;tck++) {
       if(tck == ntrst) continue;
       for(tms=0;tms<pinslen;tms++) {
@@ -516,7 +523,7 @@ static void scan_idcode()
               print_pins(tck, tms, tdo, tdi, ntrst);
               Serial.print("    ");
             }
-            init_pins(pins[tck], pins[tms], pins[tdi], pins[ntrst]);
+            init_pins(pins[tck], pins[tms], pins[tdi], ntrst_pin);
 
             /* we hope that IDCODE is the default DR after reset */
             tap_state(TAP_RESET, pins[tck], pins[tms]);
